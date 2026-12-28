@@ -1,0 +1,34 @@
+name: Production quality gates
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@v6
+      - name: Sync locked environment
+        run: uv sync --locked
+      - name: Compile Python sources
+        run: uv run python -m compileall -q src tests
+      - name: Run tests when configured
+        run: |
+          if uv run python -c "import pytest" >/dev/null 2>&1; then uv run pytest -q; else echo "pytest is not configured; tests skipped."; fi
+      - name: Detect committed environment files
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '\.env\.example$|\.env\.sample$'; then exit 1; fi
